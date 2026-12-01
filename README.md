@@ -43,12 +43,28 @@ waveform = np.random.randn(2, 2000).astype(np.float32)
 result = amplify_waveform(waveform, amp_interp, n_fft)
 ```
 
+For a station in the back-arc of a subduction earthquake, the Abrahamson et al. (2016) back-arc term is a factor on the same grid conventions (distance is hypocentral for slab events, rupture distance for interface events):
+
+```python
+from site_calculation.backarc import (
+    ABRAHAMSON_2016_BACKARC_FREQUENCIES,
+    BackarcModel,
+    abrahamson_2016_backarc,
+)
+
+backarc = abrahamson_2016_backarc(BackarcModel.A16_INTERFACE, np.array([150.0, 300.0]))
+backarc_interp = interpolate_frequencies(
+    ABRAHAMSON_2016_BACKARC_FREQUENCIES, fft_freqs, backarc
+)
+```
+
 ## Repo structure
 
 ```
 site_calculation/          # Python package
     __init__.py
     amplification.py       # Amplification models & signal processing
+    backarc.py             # Back-arc attenuation factors (Abrahamson et al. 2016)
     _utils.pyi             # Type stubs for the rust extension module
 src-rust/                  # Rust extension (PyO3)
     lib.rs
@@ -57,6 +73,7 @@ src-rust/                  # Rust extension (PyO3)
 tests/                     # Python test suite
     resources/             # Test data (CSV files)
     test_amplification.py
+    test_backarc.py
 data/                      # Reference / validation data
 Cargo.toml                 # Rust build configuration
 pyproject.toml             # Python build & tool configuration
