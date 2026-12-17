@@ -58,6 +58,36 @@ backarc_interp = interpolate_frequencies(
 )
 ```
 
+If you have a soil profile for the site, `site_calculation.site_response` gives the linear site factor of Method 4 of Kuncar et al. (2025): the 1D SH transfer function of the soil profile over the square-root-impedance transfer function of the simulation's profile.
+
+```python
+from site_calculation.site_response import (
+    campbell_2009_damping,
+    delta_kappa0,
+    kuncar_2025_linear_site_factor,
+    rix_2019_density,
+)
+
+# 100 stations on a common 1 m depth grid. The last layer is the half-space.
+thickness = np.ones(101)
+vs = np.tile(np.geomspace(200.0, 800.0, 101), (100, 1))
+vs_sim = np.full(101, 500.0)
+vs_sim[-1] = 800.0
+
+frequencies = np.geomspace(0.1, 100.0, 1000)
+site_factor = kuncar_2025_linear_site_factor(
+    frequencies,
+    thickness=thickness,
+    vs=vs,
+    density=rix_2019_density(vs),
+    damping=campbell_2009_damping(vs),
+    thickness_sim=thickness,
+    vs_sim=vs_sim,
+    density_sim=rix_2019_density(vs_sim),
+    delta_kappa0_sim=delta_kappa0(thickness, vs_sim, campbell_2009_damping(vs_sim)),
+)  # (100, 1000)
+```
+
 ## Repo structure
 
 ```
@@ -65,15 +95,18 @@ site_calculation/          # Python package
     __init__.py
     amplification.py       # Amplification models & signal processing
     backarc.py             # Back-arc attenuation factors (Abrahamson et al. 2016)
+    site_response.py       # 1D site response of layered profiles (Kuncar et al. 2025)
     _utils.pyi             # Type stubs for the rust extension module
 src-rust/                  # Rust extension (PyO3)
     lib.rs
     campbell_bozorgnia_2014.rs
     bayless_abrahamson_2018.rs
+    sh1d.rs                # 1D SH transfer function
 tests/                     # Python test suite
     resources/             # Test data (CSV files)
     test_amplification.py
     test_backarc.py
+    test_site_response.py
 data/                      # Reference / validation data
 Cargo.toml                 # Rust build configuration
 pyproject.toml             # Python build & tool configuration

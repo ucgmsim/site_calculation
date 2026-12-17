@@ -12,6 +12,7 @@ mod campbell_bozorgnia_2014_coefficients {
         "/campbell_bozorgnia_2014_coefficients.rs"
     ));
 }
+pub mod sh1d;
 pub mod site;
 mod tests;
 
@@ -23,10 +24,11 @@ mod _utils {
     use crate::bayless_abrahamson_2018_coefficients;
     use crate::campbell_bozorgnia_2014;
     use crate::campbell_bozorgnia_2014_coefficients;
+    use crate::sh1d;
     use crate::site::SiteProperties;
 
     use itertools::izip;
-    use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, ToPyArray};
+    use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2, ToPyArray};
     use pyo3::prelude::*;
 
     fn collect_site_properties(
@@ -95,5 +97,24 @@ mod _utils {
     ) -> PyResult<Bound<'py, PyArray2<f64>>> {
         let sites = collect_site_properties(vs30_py, vs30_sim_py, pga_py)?;
         Ok(campbell_bozorgnia_2014::campbell_bozorgnia_2014(sites.as_slice()).into_pyarray(py))
+    }
+
+    #[pyfunction]
+    fn _sh1d_transfer_function<'py>(
+        py: Python<'py>,
+        frequencies_py: PyReadonlyArray1<f64>,
+        thickness_py: PyReadonlyArray2<f64>,
+        vs_py: PyReadonlyArray2<f64>,
+        density_py: PyReadonlyArray2<f64>,
+        damping_py: PyReadonlyArray2<f64>,
+    ) -> Bound<'py, PyArray2<f64>> {
+        let frequencies = frequencies_py.as_array();
+        let thickness = thickness_py.as_array();
+        let vs = vs_py.as_array();
+        let density = density_py.as_array();
+        let damping = damping_py.as_array();
+        // Large batches take seconds, so let the caller's other threads run.
+        py.detach(|| sh1d::sh1d_transfer_function(frequencies, thickness, vs, density, damping))
+            .into_pyarray(py)
     }
 }
