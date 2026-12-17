@@ -74,7 +74,9 @@ vs = np.tile(np.geomspace(200.0, 800.0, 101), (100, 1))
 vs_sim = np.full(101, 500.0)
 vs_sim[-1] = 800.0
 
-frequencies = np.geomspace(0.1, 100.0, 1000)
+# Evaluate on a coarse log-spaced grid that starts well below the site's
+# fundamental frequency, then interpolate, rather than at every FFT frequency.
+frequencies = np.geomspace(0.01, 100.0, 1000)
 site_factor = kuncar_2025_linear_site_factor(
     frequencies,
     thickness=thickness,
@@ -86,6 +88,7 @@ site_factor = kuncar_2025_linear_site_factor(
     density_sim=rix_2019_density(vs_sim),
     delta_kappa0_sim=delta_kappa0(thickness, vs_sim, campbell_2009_damping(vs_sim)),
 )  # (100, 1000)
+site_factor_interp = interpolate_frequencies(frequencies, fft_freqs, site_factor)
 ```
 
 ## Repo structure

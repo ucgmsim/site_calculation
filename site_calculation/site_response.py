@@ -12,6 +12,14 @@ m/s, and damping is a fraction. Only density ratios within a profile
 matter, so density can be in any unit. Transfer functions have shape
 ``(n_stations, n_frequencies)``, with one row if every input is shared.
 
+Evaluate on a coarse log-spaced grid and use `interpolate_frequencies` to
+get FFT frequencies, as for the Vs30 models. Evaluating at every FFT
+frequency is much slower. Start the grid well below the site's fundamental
+frequency, because `interpolate_frequencies` holds the first value below it.
+For synthetic columns up to 200 m deep, 1000 points over 0.01-100 Hz were
+within 1.5% of direct evaluation, and 3000 points within 0.4%. Deeper
+columns have closer resonances and need more points at high frequencies.
+
 The nonlinear term of Method 4 (equation 14 of [0]_) is the amplification
 from an existing model relative to its zero-PGA limit::
 
@@ -42,9 +50,10 @@ BatchedProfileArray = np.ndarray[tuple[int, int], np.dtype[np.float64]]
 # Gravity (m/s^2) used to convert unit weight to density.
 _GRAVITY = 9.81
 
-# Stations per pass of the SH1D recursion, to bound the memory of its working
-# arrays. 8 to 32 were equally fast with 1000 frequencies.
-_CHUNK_SIZE = 16
+# Stations times frequencies per pass of the SH1D recursion. This keeps its
+# working arrays in cache and to about 2 MB, or one station if that is larger.
+# With 8 threads at 1000 and 3000 frequencies, 12000 was the fastest measured.
+_CHUNK_VALUES = 12_000
 
 
 def _validate_frequencies(frequencies: FrequencyArray) -> FrequencyArray:
@@ -278,8 +287,9 @@ def sh1d_transfer_function(
     two_way = -2j * thickness[:, :-1] / complex_vs[:, :-1]
 
     transfer_function = np.empty((len(vs), len(omega)))
-    for start in range(0, len(vs), _CHUNK_SIZE):
-        chunk = slice(start, start + _CHUNK_SIZE)
+    chunk_size = max(1, _CHUNK_VALUES // max(1, len(omega)))
+    for start in range(0, len(vs), chunk_size):
+        chunk = slice(start, start + chunk_size)
         # Up-going and down-going wave amplitudes at the top of each layer,
         # equal at the free surface. exp(i k* H) is factored out of every
         # layer, because it grows with depth and could overflow.

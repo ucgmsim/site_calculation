@@ -6,6 +6,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 from hypothesis.extra import numpy as hnp
 
+from site_calculation.amplification import interpolate_frequencies
 from site_calculation.site_response import (
     campbell_2009_damping,
     delta_kappa0,
@@ -165,20 +166,34 @@ def test_zero_frequency_is_unity() -> None:
 
 def test_stations_are_independent() -> None:
     """A batch longer than one chunk gives each station's own result, in order."""
+    frequencies = np.geomspace(0.1, 50.0, 1000)
     vs = VS * np.linspace(0.5, 1.5, 20)[:, np.newaxis]
     kappa0 = np.linspace(0.0, 0.02, 20)
-    sh1d = sh1d_transfer_function(FREQUENCIES, THICKNESS, vs, DENSITY, DAMPING)
-    sri = sri_transfer_function(FREQUENCIES, THICKNESS, vs, DENSITY, kappa0)
-    assert sh1d.shape == sri.shape == (20, FREQUENCIES.size)
-    for i in (0, 15, 16, 19):
+    sh1d = sh1d_transfer_function(frequencies, THICKNESS, vs, DENSITY, DAMPING)
+    sri = sri_transfer_function(frequencies, THICKNESS, vs, DENSITY, kappa0)
+    assert sh1d.shape == sri.shape == (20, frequencies.size)
+    for i in (0, 11, 12, 19):
         assert sh1d[[i]] == pytest.approx(
-            sh1d_transfer_function(FREQUENCIES, THICKNESS, vs[i], DENSITY, DAMPING),
+            sh1d_transfer_function(frequencies, THICKNESS, vs[i], DENSITY, DAMPING),
             rel=1e-12,
         )
         assert sri[[i]] == pytest.approx(
-            sri_transfer_function(FREQUENCIES, THICKNESS, vs[i], DENSITY, kappa0[i]),
+            sri_transfer_function(frequencies, THICKNESS, vs[i], DENSITY, kappa0[i]),
             rel=1e-12,
         )
+
+
+def test_interpolates_from_coarse_grid() -> None:
+    """A coarse log-spaced grid resolves the resonances of a 100 m column."""
+    coarse = np.geomspace(0.01, 100.0, 1000)
+    fft_frequencies = np.fft.rfftfreq(4096, 0.005)
+    profile = THICKNESS, VS, DENSITY, DAMPING
+    interpolated = interpolate_frequencies(
+        coarse, fft_frequencies, sh1d_transfer_function(coarse, *profile)
+    )
+    assert interpolated == pytest.approx(
+        sh1d_transfer_function(fft_frequencies, *profile), rel=0.01
+    )
 
 
 def test_correlations() -> None:
