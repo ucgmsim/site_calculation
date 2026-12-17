@@ -12,12 +12,25 @@ m/s, and damping is a fraction. Only density ratios within a profile
 matter, so density can be in any unit. Transfer functions have shape
 ``(n_stations, n_frequencies)``, with one row if every input is shared.
 
-`sh1d_transfer_function` and `kuncar_2025_linear_site_factor` are slow at
-every FFT frequency. Evaluate them on a log-spaced grid that starts well
-below the fundamental frequency, then use `interpolate_frequencies`.
-Resonances are about ``1 / (2 sum(H / Vs))`` Hz apart, and the grid spacing
-must be small compared with that. For synthetic columns up to 200 m deep,
-1000 points over 0.01-100 Hz were within 1.5% of direct evaluation.
+The linear site factor of Method 4 (equation 13 of [0]_) is::
+
+    sh1d_transfer_function(frequencies, thickness, vs, density, damping)
+    / sri_transfer_function(
+        frequencies, thickness_sim, vs_sim, density_sim, kappa0=delta_kappa0_sim
+    )
+
+Both profiles must have the same half-space Vs.
+
+The low-frequency (LF) and high-frequency (HF) parts of a hybrid simulation
+use different velocity profiles. This factor, applied to the HF spectrum,
+gives both parts the impedance amplification of the LF profile::
+
+    sri_transfer_function(frequencies, thickness_lf, vs_lf, density_lf)
+    / sri_transfer_function(frequencies, thickness_hf, vs_hf, density_hf)
+
+Use the full profiles, not ones truncated for the site factor. Both must
+have the same half-space Vs and density, so append a common half-space to
+each if they differ. Neither this nor the Vs condition above is checked.
 
 The nonlinear term of Method 4 (equation 14 of [0]_) is the amplification
 from an existing model relative to its zero-PGA limit::
@@ -120,26 +133,6 @@ def _validate_profile(
     if not np.all((damping >= 0) & (damping < 0.5)):
         raise ValueError("damping must be in the range [0, 0.5).")
     return thickness, vs, density, damping
-
-
-def _same_half_space(first: ProfileArray, second: ProfileArray) -> bool:
-    """Whether a layer property matches in the half-spaces of two profiles.
-
-    Parameters
-    ----------
-    first : ProfileArray
-        Layer property of one profile.
-    second : ProfileArray
-        The same property of the other profile.
-
-    Returns
-    -------
-    bool
-        True if the last layers agree for every station.
-    """
-    return np.allclose(
-        np.asarray(first)[..., -1], np.asarray(second)[..., -1], rtol=1e-6, atol=0
-    )
 
 
 def rix_2019_density(vs: ProfileArray) -> ProfileArray:
@@ -269,6 +262,14 @@ def sh1d_transfer_function(
     campbell_2009_damping : Damping from Vs.
     rix_2019_density : Density from Vs.
 
+    Notes
+    -----
+    This is slow at every FFT frequency. Evaluate on a log-spaced grid that
+    starts well below the fundamental frequency, then interpolate. Resonances
+    are about ``1 / (2 sum(H / Vs))`` Hz apart, and the grid spacing must be
+    small compared with that. For synthetic columns up to 200 m deep, 1000
+    points over 0.01-100 Hz were within 1.5% of direct evaluation.
+
     References
     ----------
     .. [0] Kramer SL. Geotechnical Earthquake Engineering. Prentice Hall.
@@ -391,129 +392,3 @@ def sri_transfer_function(
             -np.pi * kappa0[i] * frequencies
         )
     return transfer_function
-
-
-def kuncar_2025_linear_site_factor(
-    frequencies: FrequencyArray,
-    *,
-    thickness: ProfileArray,
-    vs: ProfileArray,
-    density: ProfileArray,
-    damping: ProfileArray,
-    thickness_sim: ProfileArray,
-    vs_sim: ProfileArray,
-    density_sim: ProfileArray,
-    delta_kappa0_sim: ValueArray | float,
-) -> AmplificationArray:
-    """Linear site factor of Method 4 of Kuncar et al. (2025).
-
-    Equation 13: `sh1d_transfer_function` of the actual profile over
-    `sri_transfer_function` of the simulation profile. Both profiles must
-    end in the same half-space.
-
-    Parameters
-    ----------
-    frequencies : FrequencyArray
-        Frequencies (Hz), in any order. The factor is 1 at 0 Hz.
-    thickness : ProfileArray
-        Layer thickness (m) of the actual profile.
-    vs : ProfileArray
-        Shear-wave velocity (m/s) of the actual profile.
-    density : ProfileArray
-        Density of the actual profile, in any unit.
-    damping : ProfileArray
-        Damping ratio of the actual profile, as a fraction below 0.5.
-    thickness_sim : ProfileArray
-        Layer thickness (m) of the simulation profile.
-    vs_sim : ProfileArray
-        Shear-wave velocity (m/s) of the simulation profile.
-    density_sim : ProfileArray
-        Density of the simulation profile, in any unit. The half-space
-        density may differ from the actual profile's, because each
-        transfer function only uses density ratios within its profile.
-    delta_kappa0_sim : ValueArray | float
-        Site attenuation (s) of the simulation above the half-space, one
-        value per station or one for all.
-
-    Returns
-    -------
-    AmplificationArray
-        Site factor, shape ``(n_stations, n_frequencies)``.
-
-    Raises
-    ------
-    ValueError
-        If the half-space Vs of the two profiles differ, or an input is
-        invalid for either transfer function.
-
-    See Also
-    --------
-    site_calculation.amplification.interpolate_frequencies : Get FFT frequencies from a coarse grid.
-    delta_kappa0 : Site attenuation above the half-space (equation 15).
-    """
-    if not _same_half_space(vs, vs_sim):
-        raise ValueError("vs and vs_sim must have the same half-space Vs.")
-    return sh1d_transfer_function(
-        frequencies, thickness, vs, density, damping
-    ) / sri_transfer_function(
-        frequencies, thickness_sim, vs_sim, density_sim, delta_kappa0_sim
-    )
-
-
-def lf_hf_normalisation_factor(
-    frequencies: FrequencyArray,
-    *,
-    thickness_lf: ProfileArray,
-    vs_lf: ProfileArray,
-    density_lf: ProfileArray,
-    thickness_hf: ProfileArray,
-    vs_hf: ProfileArray,
-    density_hf: ProfileArray,
-) -> AmplificationArray:
-    """Impedance amplification of the LF profile over that of the HF profile.
-
-    The low-frequency (LF) and high-frequency (HF) parts of a hybrid
-    simulation use different velocity profiles. This factor is the ratio
-    of their square-root-impedance amplifications, without attenuation.
-    Multiplying the HF spectrum by it gives both parts the LF profile's
-    impedance amplification.
-
-    Use the full profiles, not profiles truncated at the half-space of the
-    site factor. Both must end in the same half-space, so append one to
-    each if they do not.
-
-    Parameters
-    ----------
-    frequencies : FrequencyArray
-        Frequencies (Hz), in any order. The factor is 1 at 0 Hz.
-    thickness_lf : ProfileArray
-        Layer thickness (m) of the LF profile.
-    vs_lf : ProfileArray
-        Shear-wave velocity (m/s) of the LF profile.
-    density_lf : ProfileArray
-        Density of the LF profile, in the unit of ``density_hf``.
-    thickness_hf : ProfileArray
-        Layer thickness (m) of the HF profile.
-    vs_hf : ProfileArray
-        Shear-wave velocity (m/s) of the HF profile.
-    density_hf : ProfileArray
-        Density of the HF profile, in the unit of ``density_lf``.
-
-    Returns
-    -------
-    AmplificationArray
-        Normalisation factor, shape ``(n_stations, n_frequencies)``.
-
-    Raises
-    ------
-    ValueError
-        If the half-space Vs or density of the two profiles differ, or an
-        input is invalid for `sri_transfer_function`.
-    """
-    if not (
-        _same_half_space(vs_lf, vs_hf) and _same_half_space(density_lf, density_hf)
-    ):
-        raise ValueError("The LF and HF profiles must have the same half-space.")
-    return sri_transfer_function(
-        frequencies, thickness_lf, vs_lf, density_lf
-    ) / sri_transfer_function(frequencies, thickness_hf, vs_hf, density_hf)

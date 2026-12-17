@@ -11,8 +11,6 @@ from site_calculation.amplification import interpolate_frequencies
 from site_calculation.site_response import (
     campbell_2009_damping,
     delta_kappa0,
-    kuncar_2025_linear_site_factor,
-    lf_hf_normalisation_factor,
     rix_2019_density,
     sh1d_transfer_function,
     sri_transfer_function,
@@ -211,68 +209,6 @@ def test_correlations() -> None:
     assert delta_kappa0(np.array([100.0, 0.0]), vs, damping) == pytest.approx(
         0.00953, abs=1e-5
     )
-
-
-def site_factor(vs_sim: np.ndarray) -> np.ndarray:
-    """Site factor of the synthetic profile for a simulation profile."""
-    return kuncar_2025_linear_site_factor(
-        FREQUENCIES,
-        thickness=THICKNESS,
-        vs=VS,
-        density=DENSITY,
-        damping=DAMPING,
-        thickness_sim=THICKNESS,
-        vs_sim=vs_sim,
-        density_sim=DENSITY,
-        delta_kappa0_sim=0.01,
-    )
-
-
-def test_linear_site_factor() -> None:
-    """The site factor is SH1D of the site over SRI of the simulation."""
-    vs_sim = np.array([500.0, 500.0, 500.0, 500.0, 1000.0])
-    expected = sh1d_transfer_function(
-        FREQUENCIES, THICKNESS, VS, DENSITY, DAMPING
-    ) / sri_transfer_function(FREQUENCIES, THICKNESS, vs_sim, DENSITY, 0.01)
-    assert site_factor(vs_sim) == pytest.approx(expected)
-
-
-def test_linear_site_factor_needs_common_half_space() -> None:
-    """Profiles ending in different half-spaces raise ValueError."""
-    with pytest.raises(ValueError, match="same half-space"):
-        site_factor(np.full(5, 500.0))
-
-
-def normalisation_factor(vs_lf: np.ndarray, density_lf: np.ndarray) -> np.ndarray:
-    """Normalisation factor of an LF profile against the synthetic profile."""
-    return lf_hf_normalisation_factor(
-        FREQUENCIES,
-        thickness_lf=THICKNESS,
-        vs_lf=vs_lf,
-        density_lf=density_lf,
-        thickness_hf=THICKNESS,
-        vs_hf=VS,
-        density_hf=DENSITY,
-    )
-
-
-def test_normalisation_factor() -> None:
-    """The factor is 1 for equal profiles, and the root impedance ratio at high f."""
-    np.testing.assert_array_equal(normalisation_factor(VS, DENSITY), 1.0)
-    vs_lf = np.append(VS[:-1] / 4, VS[-1])
-    # A quarter wavelength at 50 Hz is inside the top layer of both profiles.
-    assert normalisation_factor(vs_lf, DENSITY)[0, -1] == pytest.approx(2.0)
-
-
-@pytest.mark.parametrize(
-    ("vs_lf", "density_lf"), [(VS * 1.1, DENSITY), (VS, DENSITY * 1.1)]
-)
-def test_normalisation_factor_needs_common_half_space(
-    vs_lf: np.ndarray, density_lf: np.ndarray
-) -> None:
-    """Profiles ending in different half-spaces raise ValueError."""
-    with pytest.raises(ValueError, match="same half-space"):
-        normalisation_factor(vs_lf, density_lf)
 
 
 @pytest.mark.parametrize(
