@@ -6,6 +6,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 from hypothesis.extra import numpy as hnp
 
+from site_calculation import site_response
 from site_calculation.amplification import interpolate_frequencies
 from site_calculation.site_response import (
     campbell_2009_damping,
@@ -164,21 +165,22 @@ def test_zero_frequency_is_unity() -> None:
     assert sri_transfer_function(frequencies, THICKNESS, VS, DENSITY, 0.01) == 1.0
 
 
-def test_stations_are_independent() -> None:
-    """A batch longer than one chunk gives each station's own result, in order."""
-    frequencies = np.geomspace(0.1, 50.0, 1000)
+def test_stations_are_independent(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A batch split into chunks gives each station's own result, in order."""
+    # Chunks of 8, 8 and 4 stations.
+    monkeypatch.setattr(site_response, "_CHUNK_VALUES", 8 * FREQUENCIES.size)
     vs = VS * np.linspace(0.5, 1.5, 20)[:, np.newaxis]
     kappa0 = np.linspace(0.0, 0.02, 20)
-    sh1d = sh1d_transfer_function(frequencies, THICKNESS, vs, DENSITY, DAMPING)
-    sri = sri_transfer_function(frequencies, THICKNESS, vs, DENSITY, kappa0)
-    assert sh1d.shape == sri.shape == (20, frequencies.size)
-    for i in (0, 11, 12, 19):
+    sh1d = sh1d_transfer_function(FREQUENCIES, THICKNESS, vs, DENSITY, DAMPING)
+    sri = sri_transfer_function(FREQUENCIES, THICKNESS, vs, DENSITY, kappa0)
+    assert sh1d.shape == sri.shape == (20, FREQUENCIES.size)
+    for i in (0, 7, 8, 19):
         assert sh1d[[i]] == pytest.approx(
-            sh1d_transfer_function(frequencies, THICKNESS, vs[i], DENSITY, DAMPING),
+            sh1d_transfer_function(FREQUENCIES, THICKNESS, vs[i], DENSITY, DAMPING),
             rel=1e-12,
         )
         assert sri[[i]] == pytest.approx(
-            sri_transfer_function(frequencies, THICKNESS, vs[i], DENSITY, kappa0[i]),
+            sri_transfer_function(FREQUENCIES, THICKNESS, vs[i], DENSITY, kappa0[i]),
             rel=1e-12,
         )
 

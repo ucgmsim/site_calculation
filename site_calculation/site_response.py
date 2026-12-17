@@ -12,13 +12,12 @@ m/s, and damping is a fraction. Only density ratios within a profile
 matter, so density can be in any unit. Transfer functions have shape
 ``(n_stations, n_frequencies)``, with one row if every input is shared.
 
-Evaluate on a coarse log-spaced grid and use `interpolate_frequencies` to
-get FFT frequencies, as for the Vs30 models. Evaluating at every FFT
-frequency is much slower. Start the grid well below the site's fundamental
-frequency, because `interpolate_frequencies` holds the first value below it.
-For synthetic columns up to 200 m deep, 1000 points over 0.01-100 Hz were
-within 1.5% of direct evaluation, and 3000 points within 0.4%. Deeper
-columns have closer resonances and need more points at high frequencies.
+`sh1d_transfer_function` and `kuncar_2025_linear_site_factor` are slow at
+every FFT frequency. Evaluate them on a log-spaced grid that starts well
+below the fundamental frequency, then use `interpolate_frequencies`.
+Resonances are about ``1 / (2 sum(H / Vs))`` Hz apart, and the grid spacing
+must be small compared with that. For synthetic columns up to 200 m deep,
+1000 points over 0.01-100 Hz were within 1.5% of direct evaluation.
 
 The nonlinear term of Method 4 (equation 14 of [0]_) is the amplification
 from an existing model relative to its zero-PGA limit::
@@ -52,7 +51,8 @@ _GRAVITY = 9.81
 
 # Stations times frequencies per pass of the SH1D recursion. This keeps its
 # working arrays in cache and to about 2 MB, or one station if that is larger.
-# With 8 threads at 1000 and 3000 frequencies, 12000 was the fastest measured.
+# With 8 threads at 1000 frequencies, 4000 and 32000 took 1.6 and 1.8 times as
+# long as 12000.
 _CHUNK_VALUES = 12_000
 
 
@@ -265,6 +265,7 @@ def sh1d_transfer_function(
 
     See Also
     --------
+    site_calculation.amplification.interpolate_frequencies : Get FFT frequencies from a coarse grid.
     campbell_2009_damping : Damping from Vs.
     rix_2019_density : Density from Vs.
 
@@ -447,6 +448,7 @@ def kuncar_2025_linear_site_factor(
 
     See Also
     --------
+    site_calculation.amplification.interpolate_frequencies : Get FFT frequencies from a coarse grid.
     delta_kappa0 : Site attenuation above the half-space (equation 15).
     """
     if not _same_half_space(vs, vs_sim):
