@@ -283,7 +283,7 @@ def sh1d_transfer_function(
         # Up-going and down-going wave amplitudes at the top of each layer,
         # equal at the free surface. exp(i k* H) is factored out of every
         # layer, because it grows with depth and could overflow.
-        up = down = np.ones((len(vs[chunk]), len(omega)), dtype=np.complex128)
+        up = down = 1.0
         for exponent, ratio in zip(
             two_way[chunk].T[..., np.newaxis], impedance_ratio[chunk].T[..., np.newaxis]
         ):
