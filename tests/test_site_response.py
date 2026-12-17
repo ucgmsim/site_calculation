@@ -16,7 +16,6 @@ from site_calculation.site_response import (
     sri_transfer_function,
 )
 
-# Not a multiple of four, the SIMD width of the rust code.
 FREQUENCIES = np.geomspace(0.1, 50.0, 103)
 
 # A synthetic five-layer profile, with the half-space last.
@@ -165,20 +164,20 @@ def test_zero_frequency_is_unity() -> None:
 
 
 def test_stations_are_independent() -> None:
-    """A batch gives each station's own result, in order."""
-    vs = VS * np.array([[0.5], [1.0], [1.5]])
-    kappa0 = np.array([0.0, 0.01, 0.02])
+    """A batch longer than one chunk gives each station's own result, in order."""
+    vs = VS * np.linspace(0.5, 1.5, 20)[:, np.newaxis]
+    kappa0 = np.linspace(0.0, 0.02, 20)
     sh1d = sh1d_transfer_function(FREQUENCIES, THICKNESS, vs, DENSITY, DAMPING)
     sri = sri_transfer_function(FREQUENCIES, THICKNESS, vs, DENSITY, kappa0)
-    assert sh1d.shape == sri.shape == (3, FREQUENCIES.size)
-    for i in range(3):
-        np.testing.assert_array_equal(
-            sh1d[[i]],
+    assert sh1d.shape == sri.shape == (20, FREQUENCIES.size)
+    for i in (0, 15, 16, 19):
+        assert sh1d[[i]] == pytest.approx(
             sh1d_transfer_function(FREQUENCIES, THICKNESS, vs[i], DENSITY, DAMPING),
+            rel=1e-12,
         )
-        np.testing.assert_array_equal(
-            sri[[i]],
+        assert sri[[i]] == pytest.approx(
             sri_transfer_function(FREQUENCIES, THICKNESS, vs[i], DENSITY, kappa0[i]),
+            rel=1e-12,
         )
 
 

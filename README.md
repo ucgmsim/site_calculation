@@ -101,7 +101,6 @@ src-rust/                  # Rust extension (PyO3)
     lib.rs
     campbell_bozorgnia_2014.rs
     bayless_abrahamson_2018.rs
-    sh1d.rs                # 1D SH transfer function
 tests/                     # Python test suite
     resources/             # Test data (CSV files)
     test_amplification.py

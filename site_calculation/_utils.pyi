@@ -17,10 +17,3 @@ def _campbell_bozorgnia_2014(
     vs30_sim_py: FloatArray1D,
     pga_py: FloatArray1D,
 ) -> FloatArray2D: ...
-def _sh1d_transfer_function(
-    frequencies_py: FloatArray1D,
-    thickness_py: FloatArray2D,
-    vs_py: FloatArray2D,
-    density_py: FloatArray2D,
-    damping_py: FloatArray2D,
-) -> FloatArray2D: ...

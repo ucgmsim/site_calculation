@@ -28,7 +28,6 @@ References
 
 import numpy as np
 
-from site_calculation import _utils
 from site_calculation.amplification import (
     AmplificationArray,
     FrequencyArray,
@@ -42,6 +41,10 @@ BatchedProfileArray = np.ndarray[tuple[int, int], np.dtype[np.float64]]
 
 # Gravity (m/s^2) used to convert unit weight to density.
 _GRAVITY = 9.81
+
+# Stations per pass of the SH1D recursion, to bound the memory of its working
+# arrays. 8 to 32 were equally fast with 1000 frequencies.
+_CHUNK_SIZE = 16
 
 
 def _validate_frequencies(frequencies: FrequencyArray) -> FrequencyArray:
@@ -224,6 +227,8 @@ def sh1d_transfer_function(
     The modulus of the outcrop-to-outcrop transfer function for
     vertically incident SH waves in damped, linear-elastic layers
     (Approach C of Kuncar et al. (2025), and the numerator of equation 13).
+    The layer recursion is from [0]_ and the complex shear modulus,
+    ``G (sqrt(1 - 4 D^2) + 2i D)``, is from [1]_.
 
     Parameters
     ----------
@@ -254,14 +259,44 @@ def sh1d_transfer_function(
     campbell_2009_damping : Damping from Vs.
     rix_2019_density : Density from Vs.
 
-    Notes
-    -----
-    Implementation details are in ``src-rust/sh1d.rs``
+    References
+    ----------
+    .. [0] Kramer SL. Geotechnical Earthquake Engineering. Prentice Hall.
+       1996. Section 7.2.1.
+    .. [1] Dormieux L, Canou J. Determination of dynamic characteristics of
+       a soil based on a cyclic pressuremeter test. Pressuremeters: Third
+       International Symposium. 1990:159-168. doi:10.1680/p3is.15562.0015
     """
-    return _utils._sh1d_transfer_function(
-        _validate_frequencies(frequencies),
-        *_validate_profile(thickness, vs, density, damping),
-    )
+    omega = 2 * np.pi * _validate_frequencies(frequencies)
+    thickness, vs, density, damping = _validate_profile(thickness, vs, density, damping)
+
+    complex_vs = vs * np.sqrt(np.sqrt(1 - 4 * damping**2) + 2j * damping)
+    impedance = density * complex_vs
+    impedance_ratio = impedance[:, :-1] / impedance[:, 1:]
+    # Log of exp(-2i k* H), the two-way propagation through a layer, per unit
+    # angular frequency. Its real part is never positive.
+    two_way = -2j * thickness[:, :-1] / complex_vs[:, :-1]
+
+    transfer_function = np.empty((len(vs), len(omega)))
+    for start in range(0, len(vs), _CHUNK_SIZE):
+        chunk = slice(start, start + _CHUNK_SIZE)
+        # Up-going and down-going wave amplitudes at the top of each layer,
+        # equal at the free surface. exp(i k* H) is factored out of every
+        # layer, because it grows with depth and could overflow.
+        up = down = np.ones((len(vs[chunk]), len(omega)), dtype=np.complex128)
+        for exponent, ratio in zip(
+            two_way[chunk].T[..., np.newaxis], impedance_ratio[chunk].T[..., np.newaxis]
+        ):
+            propagated = down * np.exp(exponent * omega)
+            displacement = up + propagated
+            stress = ratio * (up - propagated)
+            up = (displacement + stress) / 2
+            down = (displacement - stress) / 2
+        # Outcrop motion is twice the up-going wave, so the transfer function
+        # is 1 / up in the half-space, with the moduli of exp(i k* H) put back.
+        decay = two_way[chunk].real.sum(axis=1, keepdims=True) / 2
+        transfer_function[chunk] = np.exp(decay * omega) / np.abs(up)
+    return transfer_function
 
 
 def sri_transfer_function(
