@@ -53,14 +53,11 @@ def _validate_frequencies(frequencies: FrequencyArray) -> FrequencyArray:
     -------
     FrequencyArray
         The frequencies as float64.
-
-    Raises
-    ------
-    ValueError
-        If any frequency is negative or not finite.
     """
     frequencies = np.asarray(frequencies, dtype=np.float64)
-    if not np.all((frequencies >= 0) & np.isfinite(frequencies)):
+    if frequencies.ndim != 1:
+        raise ValueError("frequencies must be one-dimensional.")
+    if not np.all((frequencies >= 0) & (frequencies < np.inf)):
         raise ValueError("frequencies must be non-negative and finite.")
     return frequencies
 
@@ -71,7 +68,9 @@ def _validate_profile(
     density: ProfileArray | float = 1.0,
     damping: ProfileArray | float = 0.0,
 ) -> tuple[BatchedProfileArray, ...]:
-    """Check a profile and broadcast it to ``(n_stations, n_layers)``.
+    """Check a profile and broadcast it to ``(n_stations, n_layers)`` float64.
+
+    The half-space thickness is not checked, because nothing reads it.
 
     Parameters
     ----------
@@ -87,14 +86,7 @@ def _validate_profile(
     Returns
     -------
     tuple[BatchedProfileArray, ...]
-        Thickness, Vs, density and damping as float64 arrays of one shape.
-
-    Raises
-    ------
-    ValueError
-        If the shapes do not broadcast to two dimensions, or any value is
-        NaN or outside its physical range. The half-space thickness is
-        not checked.
+        Thickness, Vs, density and damping.
     """
     thickness, vs, density, damping = np.broadcast_arrays(
         *(
@@ -102,7 +94,7 @@ def _validate_profile(
             for values in (thickness, vs, density, damping)
         )
     )
-    if vs.ndim != 2:
+    if vs.ndim != 2 or vs.shape[1] == 0:
         raise ValueError("profiles must have shape (n_stations, n_layers).")
     if not np.all((thickness[:, :-1] >= 0) & (thickness[:, :-1] < np.inf)):
         raise ValueError("thickness must be non-negative and finite.")
@@ -113,6 +105,26 @@ def _validate_profile(
     if not np.all((damping >= 0) & (damping < 0.5)):
         raise ValueError("damping must be in the range [0, 0.5).")
     return thickness, vs, density, damping
+
+
+def _same_half_space(first: ProfileArray, second: ProfileArray) -> bool:
+    """Whether a layer property matches in the half-spaces of two profiles.
+
+    Parameters
+    ----------
+    first : ProfileArray
+        Layer property of one profile.
+    second : ProfileArray
+        The same property of the other profile.
+
+    Returns
+    -------
+    bool
+        True if the last layers agree for every station.
+    """
+    return np.allclose(
+        np.asarray(first)[..., -1], np.asarray(second)[..., -1], rtol=1e-6, atol=0
+    )
 
 
 def rix_2019_density(vs: ProfileArray) -> ProfileArray:
@@ -287,17 +299,19 @@ def sri_transfer_function(
     frequencies = _validate_frequencies(frequencies)
     thickness, vs, density, _ = _validate_profile(thickness, vs, density)
     kappa0 = np.broadcast_to(kappa0, len(vs))
+    if not np.all((kappa0 >= 0) & (kappa0 < np.inf)):
+        raise ValueError("kappa0 must be non-negative and finite.")
 
     impedance = density * vs
     reference = impedance[:, -1]
     # Travel time and excess impedance (over the half-space) integrated
     # over travel time, at the top of each layer.
+    layer_time = thickness[:, :-1] / vs[:, :-1]
     travel_time = np.zeros_like(impedance)
-    np.cumsum(thickness[:, :-1] / vs[:, :-1], axis=1, out=travel_time[:, 1:])
+    np.cumsum(layer_time, axis=1, out=travel_time[:, 1:])
     excess = np.zeros_like(impedance)
     np.cumsum(
-        (impedance[:, :-1] - reference[:, np.newaxis])
-        * (thickness[:, :-1] / vs[:, :-1]),
+        (impedance[:, :-1] - reference[:, np.newaxis]) * layer_time,
         axis=1,
         out=excess[:, 1:],
     )
@@ -373,7 +387,7 @@ def kuncar_2025_linear_site_factor(
     --------
     delta_kappa0 : Site attenuation above the half-space (equation 15).
     """
-    if not np.allclose(np.asarray(vs)[..., -1], np.asarray(vs_sim)[..., -1], rtol=1e-6):
+    if not _same_half_space(vs, vs_sim):
         raise ValueError("vs and vs_sim must have the same half-space Vs.")
     return sh1d_transfer_function(
         frequencies, thickness, vs, density, damping
@@ -431,9 +445,10 @@ def lf_hf_normalisation_factor(
     ValueError
         If the half-space Vs or density of the two profiles differ.
     """
-    for lf, hf in ((vs_lf, vs_hf), (density_lf, density_hf)):
-        if not np.allclose(np.asarray(lf)[..., -1], np.asarray(hf)[..., -1], rtol=1e-6):
-            raise ValueError("The LF and HF profiles must have the same half-space.")
+    if not (
+        _same_half_space(vs_lf, vs_hf) and _same_half_space(density_lf, density_hf)
+    ):
+        raise ValueError("The LF and HF profiles must have the same half-space.")
     return sri_transfer_function(
         frequencies, thickness_lf, vs_lf, density_lf
     ) / sri_transfer_function(frequencies, thickness_hf, vs_hf, density_hf)

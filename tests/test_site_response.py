@@ -290,7 +290,22 @@ def test_invalid_input(name: str, bad_value: float) -> None:
         sh1d_transfer_function(**inputs)
 
 
-def test_too_many_dimensions() -> None:
-    """A profile with more than two dimensions raises ValueError."""
+@pytest.mark.parametrize("kappa0", [-0.01, np.nan])
+def test_invalid_kappa0(kappa0: float) -> None:
+    """A negative or NaN kappa0 raises ValueError."""
+    with pytest.raises(ValueError, match="kappa0"):
+        sri_transfer_function(FREQUENCIES, THICKNESS, VS, DENSITY, kappa0)
+
+
+@pytest.mark.parametrize("shape", [(1, 1, 5), (1, 0)])
+def test_invalid_profile_shape(shape: tuple[int, ...]) -> None:
+    """Profiles with a third dimension or no layers raise ValueError."""
+    profile = np.ones(shape)
     with pytest.raises(ValueError, match="n_stations, n_layers"):
-        sri_transfer_function(FREQUENCIES, THICKNESS, VS[None, None], DENSITY)
+        sh1d_transfer_function(FREQUENCIES, profile, profile, profile, profile / 10)
+
+
+def test_invalid_frequency_shape() -> None:
+    """Two-dimensional frequencies raise ValueError."""
+    with pytest.raises(ValueError, match="one-dimensional"):
+        sri_transfer_function(FREQUENCIES[np.newaxis], THICKNESS, VS, DENSITY)

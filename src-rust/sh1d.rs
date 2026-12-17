@@ -66,12 +66,15 @@ struct Layer {
 }
 
 /// Modulus of the transfer function at four angular frequencies.
-fn transfer_function(omega: f64x4, layers: &[Layer], total_echo_decay: f64) -> f64x4 {
+fn transfer_function(omega: f64x4, layers: &[Layer]) -> f64x4 {
+    // |exp(-2i k* H)| over all layers so far.
+    let mut decay = f64x4::ONE;
     let (mut up_re, mut up_im) = (f64x4::ONE, f64x4::ZERO);
     let (mut down_re, mut down_im) = (f64x4::ONE, f64x4::ZERO);
     for layer in layers {
         // B exp(-2i k* H)
         let amplitude = (omega * layer.echo_decay).exp();
+        decay *= amplitude;
         let (sin, cos) = (omega * layer.echo_phase).sin_cos();
         let echo_re = amplitude * (down_re * cos - down_im * sin);
         let echo_im = amplitude * (down_re * sin + down_im * cos);
@@ -88,8 +91,8 @@ fn transfer_function(omega: f64x4, layers: &[Layer], total_echo_decay: f64) -> f
         down_re = 0.5 * (displacement_re - stress_re);
         down_im = 0.5 * (displacement_im - stress_im);
     }
-    // Each |exp(i k* H)| is the inverse square root of that layer's echo decay.
-    (omega * (0.5 * total_echo_decay)).exp() / (up_re * up_re + up_im * up_im).sqrt()
+    // The factored-out |exp(i k* H)| is decay^(-1/2).
+    (decay / (up_re * up_re + up_im * up_im)).sqrt()
 }
 
 /// Modulus of the surface transfer function, shape `(n_stations, n_frequencies)`.
@@ -129,11 +132,10 @@ pub fn sh1d_transfer_function(
                 }
             })
             .collect();
-        let total_echo_decay = layers.iter().map(|layer| layer.echo_decay).sum();
         let modulus = omega
             .iter()
-            .flat_map(|&omega| transfer_function(omega, &layers, total_echo_decay).to_array());
-        // The last four lanes may be padding, which izip drops.
+            .flat_map(|&omega| transfer_function(omega, &layers).to_array());
+        // izip drops the padding of the last vector.
         for (out, modulus) in izip!(out, modulus) {
             *out = modulus;
         }
