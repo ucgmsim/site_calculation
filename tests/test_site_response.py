@@ -51,7 +51,7 @@ def test_uniform_layer_over_half_space() -> None:
         np.array([density, 2300.0]),
         np.array([damping, 0.0]),
     )
-    np.testing.assert_allclose(actual, expected[np.newaxis], rtol=1e-12)
+    assert actual == pytest.approx(expected[np.newaxis], rel=1e-12)
 
 
 @given(profile=profiles())
@@ -71,8 +71,8 @@ def test_sh1d_matches_propagator_matrices(profile: tuple[np.ndarray, ...]) -> No
         )
     expected = 1 / np.abs(displacement + stress / impedance[-1])
 
-    np.testing.assert_allclose(
-        sh1d_transfer_function(FREQUENCIES, *profile)[0], expected, rtol=1e-9
+    assert sh1d_transfer_function(FREQUENCIES, *profile)[0] == pytest.approx(
+        expected, rel=1e-9
     )
 
 
@@ -92,7 +92,7 @@ def test_sh1d_matches_pystrata() -> None:
         1.289969880829912,
     ]
     actual = sh1d_transfer_function(frequencies, THICKNESS, VS, DENSITY, DAMPING)
-    np.testing.assert_allclose(actual[0], expected, rtol=1e-12)
+    assert actual[0] == pytest.approx(expected, rel=1e-12)
 
 
 @given(profile=profiles(), data=st.data())
@@ -126,19 +126,18 @@ def test_uniform_profile_is_unity() -> None:
         sh1d_transfer_function(FREQUENCIES, THICKNESS, vs, density, np.zeros(5)),
         sri_transfer_function(FREQUENCIES, THICKNESS, vs, density),
     ):
-        np.testing.assert_allclose(transfer_function, 1.0, rtol=1e-12)
+        assert transfer_function == pytest.approx(1.0, rel=1e-12)
 
 
 def test_uniform_profile_decays_by_delta_kappa0() -> None:
     """In a uniform damped profile SH1D attenuates by delta kappa0, as SRI does."""
     profile = THICKNESS, np.full(5, 500.0), np.full(5, 2000.0)
     damping = np.full(5, 0.01)
-    np.testing.assert_allclose(
-        sh1d_transfer_function(FREQUENCIES, *profile, damping),
+    assert sh1d_transfer_function(FREQUENCIES, *profile, damping) == pytest.approx(
         sri_transfer_function(
             FREQUENCIES, *profile, delta_kappa0(*profile[:2], damping)
         ),
-        rtol=1e-2,
+        rel=1e-3,
     )
 
 
@@ -146,15 +145,15 @@ def test_splitting_layers_changes_nothing() -> None:
     """Three sublayers per layer give the same transfer functions."""
     thickness = np.repeat(THICKNESS / 3, 3)
     vs, density, damping = (np.repeat(x, 3) for x in (VS, DENSITY, DAMPING))
-    np.testing.assert_allclose(
-        sh1d_transfer_function(FREQUENCIES, thickness, vs, density, damping),
-        sh1d_transfer_function(FREQUENCIES, THICKNESS, VS, DENSITY, DAMPING),
-        rtol=1e-12,
+    assert sh1d_transfer_function(
+        FREQUENCIES, thickness, vs, density, damping
+    ) == pytest.approx(
+        sh1d_transfer_function(FREQUENCIES, THICKNESS, VS, DENSITY, DAMPING), rel=1e-12
     )
-    np.testing.assert_allclose(
-        sri_transfer_function(FREQUENCIES, thickness, vs, density, 0.01),
-        sri_transfer_function(FREQUENCIES, THICKNESS, VS, DENSITY, 0.01),
-        rtol=1e-12,
+    assert sri_transfer_function(
+        FREQUENCIES, thickness, vs, density, 0.01
+    ) == pytest.approx(
+        sri_transfer_function(FREQUENCIES, THICKNESS, VS, DENSITY, 0.01), rel=1e-12
     )
 
 
@@ -191,8 +190,8 @@ def test_correlations() -> None:
     """
     vs = np.array([500.0, 500.0])
     damping = campbell_2009_damping(vs)
-    np.testing.assert_allclose(damping, 1 / (2 * 20.97))
-    np.testing.assert_allclose(rix_2019_density(vs), 2141.48, rtol=1e-5)
+    assert damping == pytest.approx(1 / (2 * 20.97))
+    assert rix_2019_density(vs) == pytest.approx(2141.48, rel=1e-5)
     assert delta_kappa0(np.array([100.0, 0.0]), vs, damping) == pytest.approx(
         0.00953, abs=1e-5
     )
@@ -216,11 +215,10 @@ def site_factor(vs_sim: np.ndarray) -> np.ndarray:
 def test_linear_site_factor() -> None:
     """The site factor is SH1D of the site over SRI of the simulation."""
     vs_sim = np.array([500.0, 500.0, 500.0, 500.0, 1000.0])
-    np.testing.assert_allclose(
-        site_factor(vs_sim)
-        * sri_transfer_function(FREQUENCIES, THICKNESS, vs_sim, DENSITY, 0.01),
-        sh1d_transfer_function(FREQUENCIES, THICKNESS, VS, DENSITY, DAMPING),
-    )
+    expected = sh1d_transfer_function(
+        FREQUENCIES, THICKNESS, VS, DENSITY, DAMPING
+    ) / sri_transfer_function(FREQUENCIES, THICKNESS, vs_sim, DENSITY, 0.01)
+    assert site_factor(vs_sim) == pytest.approx(expected)
 
 
 def test_linear_site_factor_needs_common_half_space() -> None:

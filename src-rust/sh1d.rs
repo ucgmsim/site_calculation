@@ -109,7 +109,7 @@ pub fn sh1d_transfer_function(
 ) -> Array2<f64> {
     let omega: Vec<f64x4> = frequencies
         .to_vec()
-        .chunks(4)
+        .chunks(f64x4::LANES as usize)
         .map(|chunk| f64x4::from(chunk) * TAU)
         .collect();
     let mut out = Array2::zeros((vs.nrows(), frequencies.len()));

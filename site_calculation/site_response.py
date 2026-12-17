@@ -40,6 +40,9 @@ ProfileArray = np.ndarray[tuple[int, ...], np.dtype[np.float64]]
 BatchedProfileArray = np.ndarray[tuple[int, int], np.dtype[np.float64]]
 """Layer properties, always ``(n_stations, n_layers)``."""
 
+# Gravity (m/s^2) used to convert unit weight to density.
+_GRAVITY = 9.81
+
 
 def _validate_frequencies(frequencies: FrequencyArray) -> FrequencyArray:
     """Check frequencies and convert them to float64.
@@ -148,7 +151,7 @@ def rix_2019_density(vs: ProfileArray) -> ProfileArray:
     .. [0] Rix GJ, Wainaina N, Ebrahimi A, et al. Manual on subsurface
        investigations. NCHRP Web-only Document 258. 2019. Section 9.4.1.
     """
-    return (7.83 * np.log10(vs) - 0.125) * (1000 / 9.81)
+    return (7.83 * np.log10(vs) - 0.125) * 1000 / _GRAVITY
 
 
 def campbell_2009_damping(vs: ProfileArray) -> ProfileArray:
@@ -198,6 +201,12 @@ def delta_kappa0(
     -------
     ValueArray
         Delta kappa0 (s) for each station.
+
+    Raises
+    ------
+    ValueError
+        If the shapes do not match, or any value is NaN or outside its
+        physical range.
     """
     thickness, vs, _, damping = _validate_profile(thickness, vs, damping=damping)
     return np.sum(2 * damping[:, :-1] * thickness[:, :-1] / vs[:, :-1], axis=1)
@@ -233,6 +242,12 @@ def sh1d_transfer_function(
     -------
     AmplificationArray
         Transfer function modulus, shape ``(n_stations, n_frequencies)``.
+
+    Raises
+    ------
+    ValueError
+        If the shapes do not match, or any value is NaN or outside its
+        physical range.
 
     See Also
     --------
@@ -283,18 +298,15 @@ def sri_transfer_function(
     AmplificationArray
         Transfer function, shape ``(n_stations, n_frequencies)``.
 
+    Raises
+    ------
+    ValueError
+        If the shapes do not match, or any value is NaN or outside its
+        physical range.
+
     See Also
     --------
     delta_kappa0 : Attenuation of the layers above the half-space.
-
-    Notes
-    -----
-    The quarter-wavelength depth ``z`` is where the travel time from the
-    surface reaches ``t = 1 / (4 f)``. There ``Vs = z / t`` and ``rho`` is
-    the mass per unit area ``m`` over ``z``, so ``rho Vs = m / t``: the
-    mean impedance over travel time. That is piecewise linear in ``t``
-    and needs no iteration for ``z``. pystrata instead iterates to a loose
-    tolerance, so its values can differ slightly from these.
     """
     frequencies = _validate_frequencies(frequencies)
     thickness, vs, density, _ = _validate_profile(thickness, vs, density)
@@ -302,6 +314,10 @@ def sri_transfer_function(
     if not np.all((kappa0 >= 0) & (kappa0 < np.inf)):
         raise ValueError("kappa0 must be non-negative and finite.")
 
+    # The quarter-wavelength depth z is where the travel time from the surface
+    # reaches t = 1 / (4 f). There Vs = z / t, and rho is the mass per unit
+    # area m over z, so rho Vs = m / t: the mean impedance over travel time.
+    # Its integral is piecewise linear in t, so there is no need to solve for z.
     impedance = density * vs
     reference = impedance[:, -1]
     # Travel time and excess impedance (over the half-space) integrated
@@ -381,7 +397,8 @@ def kuncar_2025_linear_site_factor(
     Raises
     ------
     ValueError
-        If the half-space Vs of the two profiles differ.
+        If the half-space Vs of the two profiles differ, or an input is
+        invalid for either transfer function.
 
     See Also
     --------
@@ -443,7 +460,8 @@ def lf_hf_normalisation_factor(
     Raises
     ------
     ValueError
-        If the half-space Vs or density of the two profiles differ.
+        If the half-space Vs or density of the two profiles differ, or an
+        input is invalid for `sri_transfer_function`.
     """
     if not (
         _same_half_space(vs_lf, vs_hf) and _same_half_space(density_lf, density_hf)
