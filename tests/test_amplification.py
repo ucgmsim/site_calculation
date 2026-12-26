@@ -314,6 +314,22 @@ class TestAmplifyWaveform:
 class TestInterpolateFrequencies:
     """Tests for interpolate_frequencies."""
 
+    def test_zero_stations(self) -> None:
+        """An empty batch retains the requested number of output frequencies."""
+        model_freqs = np.array([1.0, 10.0])
+        output_freqs = np.fft.rfftfreq(16, 0.01)
+        result = interpolate_frequencies(model_freqs, output_freqs, np.empty((0, 2)))
+        assert result.shape == (0, len(output_freqs))
+        assert result.dtype == np.float64
+
+    @pytest.mark.parametrize("frequency", [-1.0, np.nan])
+    def test_invalid_output_frequency_raises(self, frequency: float) -> None:
+        """Negative and NaN output frequencies are rejected before taking logs."""
+        with pytest.raises(ValueError, match="output_frequencies"):
+            interpolate_frequencies(
+                np.array([1.0, 10.0]), np.array([0.0, frequency]), np.ones((1, 2))
+            )
+
     def test_interpolation_at_model_frequencies(self) -> None:
         """Interpolating at the model frequencies returns the model values."""
         model_freqs = np.array([0.5, 1.0, 2.0, 5.0, 10.0])
