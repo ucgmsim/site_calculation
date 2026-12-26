@@ -246,7 +246,7 @@ def interpolate_frequencies(
     model_frequencies : FrequencyArray
         The input model frequencies.
     output_frequencies : FrequencyArray
-        The output frequencies, e.g. FFT output frequencies.
+        Non-negative output frequencies, e.g. from ``np.fft.rfftfreq``.
     amplification_array : AmplificationArray
         The amplification array. Interpolation occurs over the last
         axis.
@@ -277,6 +277,11 @@ def interpolate_frequencies(
         )
     if np.any(np.diff(log_model_frequencies) <= 0):
         raise ValueError("model_frequencies must be strictly increasing.")
+    if not np.all(output_frequencies >= 0):
+        raise ValueError("output_frequencies must be non-negative.")
+    if amplification_array.size == 0:
+        return np.empty(amplification_array.shape[:-1] + output_frequencies.shape)
+
     # log(0) = -inf at the DC frequency; np.interp clamps it (and any
     # frequency beyond the model's range) to the nearest endpoint
     # rather than extrapolating.
